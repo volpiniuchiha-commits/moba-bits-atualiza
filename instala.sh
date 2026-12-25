@@ -73,13 +73,41 @@ exit $S
 FIM_A
 cat > $D/estado.sh <<'FIM_E'
 #!/bin/bash
-# pagina publica de estado (so leitura): versao, partidas rolando, memoria e o certificado PUBLICO do servidor
-D=/opt/mobabits; P=$D/pagina; C="/home/mobabits/.local/share/godot/app_userdata/MOBA Bits/servidor/certificado.crt"
+# Sem nada: escreve a pagina publica de estado (so leitura) e guarda a copia das contas do dia.
+# Pra quem cuida do servidor:   mobabits dev NICK | mobabits tira_dev NICK | mobabits email | mobabits numeros
+D=/opt/mobabits; P=$D/pagina; S="/home/mobabits/.local/share/godot/app_userdata/MOBA Bits/servidor"; C="$S/certificado.crt"
+ordem(){
+  [ "$(systemctl is-active mobabits)" = active ] || { echo "O servidor do jogo esta desligado."; exit 1; }
+  local a="$S/ordens/$(date +%s%N)"; printf '%s\n' "$*" > "$a.t"; chown mobabits:mobabits "$a.t"; chmod 640 "$a.t"; mv "$a.t" "$a.txt"
+  for i in $(seq 1 20); do [ -f "$a.txt.resp" ] && { cat "$a.txt.resp"; rm -f "$a.txt.resp"; exit 0; }; sleep 0.5; done; echo "O servidor nao respondeu. Tenta de novo."; exit 1
+}
+case "${1:-}" in
+  dev|tira_dev) [ -n "${2:-}" ] || { echo "Falta o nome. Exemplo: mobabits $1 Yokai"; exit 1; }; ordem "$@";;
+  numeros) ordem numeros;;
+  email)
+    echo "Vou ligar o e-mail do jogo. Precisa de um Gmail so do jogo e de uma SENHA DE APP dele (16 letras)."
+    read -r -p "Gmail do jogo: " M </dev/tty; read -r -s -p "Senha de app (nao aparece enquanto cola): " W </dev/tty; echo
+    M=$(echo "$M" | tr -d ' '); W=$(echo "$W" | tr -cd 'A-Za-z0-9')
+    [[ "$M" =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ && ${#W} -ge 12 ]] || { echo "Nao parece certo. Roda de novo: mobabits email"; exit 1; }
+    umask 077; T=$(mktemp); X=$(mktemp); trap 'rm -f "$T" "$X"' EXIT
+    printf 'url = "smtps://smtp.gmail.com:465/mobabits.app"\nuser = "%s:%s"\nmail-from = "%s"\n' "$M" "$W" "$M" > "$T"
+    printf 'From: MOBA Bits <%s>\r\nTo: <%s>\r\nSubject: Teste do MOBA Bits\r\n\r\nFuncionou! O jogo ja consegue mandar e-mail.\r\n' "$M" "$M" > "$X"
+    echo "Testando..."
+    if curl -sS --max-time 40 -K "$T" --mail-rcpt "$M" -T "$X"; then install -m 600 -o mobabits -g mobabits "$T" "$S/correio.cfg"; echo "PRONTO! E-mail ligado. Mandei um teste pra $M."; else echo "O Gmail nao aceitou. Confere se e a SENHA DE APP (nao a senha normal) e roda de novo."; exit 1; fi; exit 0;;
+  "") ;;
+  *) echo "Nao conheco '$1'. Da pra usar: dev NICK, tira_dev NICK, email, numeros"; exit 1;;
+esac
+[ -L /usr/local/bin/mobabits ] || ln -sf "$D/estado.sh" /usr/local/bin/mobabits
 mkdir -p "$P"
 { echo "mobabits"; echo "versao=$(cat $D/versao 2>/dev/null)"; echo "ligado=$(systemctl is-active mobabits)"; echo "partidas=$(pgrep -u mobabits -f -- '--partida=' | wc -l)"
+  grep -E '^[a-z_]+=[0-9]+$' "$S/estado.txt" 2>/dev/null; echo "email=$([ -f "$S/correio.cfg" ] && echo ligado || echo desligado)"
   free -m | awk '/^Mem/{print "memoria_livre_mb="$7} /^Swap/{print "reserva_usada_mb="$3}'; echo "carga=$(cut -d' ' -f1-3 /proc/loadavg)"; echo "reinicios=$(systemctl show -p NRestarts --value mobabits)"; echo "hora=$(date '+%F %T')"; } > "$P/.e" && mv "$P/.e" "$P/estado.txt"
 [ -f "$C" ] && cp -f "$C" "$P/certificado.txt"
-chmod 755 "$P"; chmod 644 "$P"/*.txt 2>/dev/null; exit 0
+chmod 755 "$P"; chmod 644 "$P"/*.txt 2>/dev/null
+# copia das contas: uma por dia, guarda 14 dias (so o root le)
+B=$D/copias; H=$B/contas_$(date +%F).tgz
+if [ -d "$S/contas" ] && [ ! -f "$H" ]; then mkdir -p "$B"; chmod 700 "$B"; tar -C "$S" -czf "$H.t" contas && chmod 600 "$H.t" && mv "$H.t" "$H"; find "$B" -name 'contas_*.tgz' -mtime +13 -delete; fi
+exit 0
 FIM_E
 cat > $D/chave_publica.pem <<'FIM_C'
 -----BEGIN PUBLIC KEY-----
