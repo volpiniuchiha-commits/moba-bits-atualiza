@@ -38,6 +38,8 @@ certo(){ [ "$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1)" = "$2" ]; }
 NUM=$(v NUM); VERSAO=$(v VERSAO); MAXIMO=$(v MAXIMO)
 [[ "$NUM" =~ ^[0-9]+$ && "$MAXIMO" =~ ^[0-9]+$ ]] || { echo "manifesto estranho"; exit 3; }
 [ "$NUM" -ge "$(cat "$D/numero" 2>/dev/null || echo 0)" ] || { echo "versao mais velha: ignoro"; exit 3; }
+# o GitHub nao aceita arquivo de 100 MB: o pacote pode vir em pedacos (jogo.pck.00, jogo.pck.01...). Junta e confere inteiro
+if [ ! -f "$D/pega/jogo.pck" ]; then cat "$D"/pega/jogo.pck.[0-9][0-9] > "$D/pega/jogo.pck" 2>/dev/null; rm -f "$D"/pega/jogo.pck.[0-9][0-9]; fi
 certo "$D/pega/jogo.pck" "$(v JOGO_SHA)" || { echo "jogo veio com defeito"; exit 4; }
 echo "versao nova: $VERSAO ($NUM)"
 MOTOR=""
